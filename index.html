@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>Una cuerda</title>
+<title>Una línea</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#24110f;--wood:#4a231b;--line:#74402f;--ink:#fbeedb;--soft:#d9b79c;--hot:#ff6a3d}
@@ -35,6 +35,7 @@ select{max-width:100%}button:disabled{opacity:.45;cursor:default}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 h2{font-size:18px;margin:18px 0 6px}
 .sets{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px 24px}
+#ins button{display:flex;align-items:center;gap:10px}#ins i{width:18px;height:18px;border-radius:50%;border:3px solid var(--c)}#ins [aria-pressed=true]{background:var(--wood);color:var(--ink);border-color:var(--c)}#ins [aria-pressed=true] i{background:var(--c)}
 label{display:block}input[type=range]{width:100%;min-height:36px;accent-color:var(--hot)}
 input[type=number]{width:96px}
 footer{color:var(--soft);border-top:1px solid var(--line);margin-top:20px}
@@ -42,7 +43,7 @@ footer{color:var(--soft);border-top:1px solid var(--line);margin-top:20px}
 </head>
 <body>
 <header>
-  <h1>Una cuerda</h1>
+  <h1>Una línea</h1>
   <form id="f"><input type="text" id="url" inputmode="url" aria-label="Dirección del video" placeholder="Pegá la URL del video"><button class="main">Poner</button></form>
   <button id="bfile">Abrir archivo</button><input type="file" id="file" accept="video/*,audio/*" hidden>
 </header>
@@ -77,9 +78,11 @@ footer{color:var(--soft);border-top:1px solid var(--line);margin-top:20px}
     <button id="full" class="main">Pantalla completa</button>
   </div>
 
-  <h2>La cuerda</h2>
+  <h2>Qué instrumentos se marcan</h2>
+  <div class="row" id="ins"></div>
+
+  <h2>La línea</h2>
   <div class="sets">
-    <label>Las notas siguen<br><select id="mode"><option value="x">Melodía y bombo</option><option value="m">Solo la melodía</option><option value="b">Solo el pulso</option></select></label>
     <label>Lugar<br><select id="place"><option value="on">Sobre el video, abajo</option><option value="under">Debajo del video, sin taparlo</option></select></label>
     <label>Cantidad de notas: <output></output><input type="range" id="sens" min="0" max="100" step="5" value="50"></label>
     <label>Anticipación: <output></output> s<input type="range" id="lead" min="0.8" max="8" step="0.1" value="4"></label>
@@ -88,7 +91,7 @@ footer{color:var(--soft);border-top:1px solid var(--line);margin-top:20px}
     <label>Adelantar o atrasar: <output></output> ms<input type="range" id="off" min="-400" max="400" step="5" value="50"></label>
     <label>Clic en cada pulso<br><select id="click"><option value="0">No</option><option value="1">Sí</option></select></label>
   </div>
-  <p>La cuerda sube y baja con la melodía. Cuando la música se intensifica, la banda se abre y vienen más notas y más grandes. Para jugar, tocá el aro o apretá la barra espaciadora cuando llega la nota. Si las notas llegan tarde, subí los ms (milisegundos); si llegan antes, bajalos.</p>
+  <p>Cada color es un instrumento. Si varios suenan juntos, se ven uno adentro del otro. Para jugar, tocá el aro o apretá la barra espaciadora cuando llega la marca. Si llegan tarde, subí los ms (milisegundos); si llegan antes, bajalos.</p>
 </main>
 <footer>Visitas: <b id="visits">--</b></footer>
 
@@ -108,32 +111,44 @@ function makeOnset(sr){
     const r=Math.sqrt(tot/hop);n=0;tot=0;return [o,r,lo];
   };
 }
-// FFT chica (1024 puntos a ~12 kHz, 50 veces por segundo): ataques de notas y altura de la melodía.
+// Reconoce familias de instrumentos por zona de frecuencia y forma del ataque.
+// Orden: bombo, bajo, caja, platillos, melodía. DL: cuadros (10 ms) que tarda cada detector.
+const DL=[14,14,0,0,2],FL=[.05,.05,.04,.008,1.2],TH=[.5,.42,.6,.42,.45];
 class Feat{
   constructor(sr){
     this.f=makeOnset(sr);this.D=Math.max(1,Math.round(sr/12000));this.sr=sr/this.D;this.R=new Float32Array(1024);this.w=0;this.acc=0;this.k=0;this.odd=0;
+    const a=f=>1-Math.exp(-6.2832*f/sr);this.a1=a(110);this.a2=a(1800);this.a3=a(5200);this.a4=a(7000);this.z=new Float64Array(10);this.e=[0,0,0];this.hop=Math.round(sr/100);
+    this.pl=[0,0];this.env=[0,0];this.L=new Float32Array(32);this.n=0;
     this.win=Float32Array.from({length:1024},(_,i)=>.5-.5*Math.cos(6.283185*i/1024));
     this.co=Float32Array.from({length:512},(_,i)=>Math.cos(6.283185*i/1024));this.si=Float32Array.from({length:512},(_,i)=>-Math.sin(6.283185*i/1024));
     this.rev=Uint16Array.from({length:1024},(_,i)=>{let r=0;for(let b=0;b<10;b++)if(i>>b&1)r|=512>>b;return r});
     this.re=new Float32Array(1024);this.im=new Float32Array(1024);this.M=new Float32Array(480);this.T=new Float32Array(480);
-    this.B=Array.from({length:49},(_,i)=>{const h=440*2**((55+i-69)/12)*1024/this.sr;return[Math.max(1,Math.round(h*.972)),Math.min(478,Math.round(h*1.029))]});
-    this.prev=[new Float32Array(49),new Float32Array(49)];this.last=72;
+    this.B=Array.from({length:42},(_,i)=>{const h=440*2**((60+i-69)/12)*1024/this.sr;return[Math.max(1,Math.round(h*.972)),Math.min(478,Math.round(h*1.029))]});
+    this.prev=[new Float32Array(42),new Float32Array(42)];
   }
   push(x){
     this.acc+=x;if(++this.k==this.D){this.R[this.w]=this.acc/this.D;this.w=this.w+1&1023;this.acc=0;this.k=0}
-    const o=this.f(x);if(!o)return null;
-    if(this.odd^=1){o.push(-1,0,0);return o}
+    const z=this.z;z[0]+=this.a1*(x-z[0]);z[1]+=this.a1*(z[0]-z[1]);z[2]+=this.a1*(z[1]-z[2]);
+    z[3]+=this.a2*(x-z[3]);const h1=x-z[3];z[4]+=this.a2*(h1-z[4]);const h2=h1-z[4];z[5]+=this.a3*(h2-z[5]);
+    z[6]+=this.a4*(x-z[6]);const g1=x-z[6];z[7]+=this.a4*(g1-z[7]);const g2=g1-z[7];z[8]+=this.a4*(g2-z[8]);const g3=g2-z[8];
+    this.e[0]+=z[2]*z[2];this.e[1]+=z[5]*z[5];this.e[2]+=g3*g3;
+    const o=this.f(x);if(!o)return null;o.length=2;
+    // graves: la parte que se apaga en 140 ms es bombo; la que se sostiene, bajo
+    const n=this.n++,L=this.L,q=i=>L[i+64&31],E0=this.e[0]/this.hop;L[n&31]=((E0+(this.E0||0))/2)**.3;this.E0=E0;
+    const t=n-14,pre=Math.min(q(t-1),q(t-2)),pk=Math.max(q(t+1),q(t+2),q(t+3)),after=(q(n)+q(n-1)+q(n-2))/3,ok=n>20&&q(t+1)>q(t-1)*1.08;
+    const kick=ok?Math.max(0,pk-Math.max(after,pre)):0;
+    o.push(kick,ok?Math.max(0,after-pre-.4*kick):0);
+    for(let i=0;i<2;i++){this.env[i]=Math.max(this.e[i+1]/this.hop,this.env[i]*.8);const l=this.env[i]**.3;o.push(Math.max(0,l-this.pl[i]));this.pl[i]=l}
+    this.e[0]=this.e[1]=this.e[2]=0;
+    if(this.odd^=1){o.push(-1);return o}
     const{re,im,M,T}=this;for(let i=0;i<1024;i++){const j=this.rev[i];re[j]=this.R[this.w+i&1023]*this.win[i];im[j]=0}
     for(let n=2;n<=1024;n*=2)for(let h=n/2,st=1024/n,i=0;i<1024;i+=n)for(let j=0;j<h;j++){const c=this.co[j*st],s=this.si[j*st],a=i+j,b=a+h,x=re[b]*c-im[b]*s,y=re[b]*s+im[b]*c;re[b]=re[a]-x;im[b]=im[a]-y;re[a]+=x;im[a]+=y}
-    for(let i=0;i<480;i++)M[i]=Math.log(1+3*Math.hypot(re[i],im[i]));
-    let run=0;for(let i=0;i<9;i++)run+=M[i]; // deja solo lo tonal: saca el ruido parejo de platillos y tambores
+    for(let i=0;i<480;i++)M[i]=Math.hypot(re[i],im[i])**.5;
+    let run=0;for(let i=0;i<9;i++)run+=M[i]; // deja solo lo que tiene tono: saca el ruido de platillos y tambores
     for(let i=0;i<480;i++){if(i>0){if(i+8<480)run+=M[i+8];if(i-9>=0)run-=M[i-9]}T[i]=Math.max(0,M[i]-1.15*run/(Math.min(479,i+8)-Math.max(0,i-8)+1))}
-    let fl=0;const E=new Float32Array(49),[a,b]=this.prev;
-    for(let i=0;i<49;i++){let v=0;for(let j=this.B[i][0];j<=this.B[i][1];j++)v=Math.max(v,T[j]);E[i]=v;fl+=Math.max(0,v-Math.max(a[i],b[i],b[i-1]||0,b[i+1]||0))}
-    this.prev=[b,E];
-    let best=0,bp=this.last;
-    for(let i=2;i<34;i++){let v=E[i]+.7*(E[i+12]||0)+.5*(E[i+19]||0)+.35*(E[i+24]||0);if(E[i]<.3)continue;v*=1+.012*i;if(Math.abs(55+i-this.last)<5)v*=1.08;if(v>best){best=v;bp=55+i}}
-    if(best>0)this.last=bp;o.push(fl,bp,best);return o;
+    let fl=0;const E=new Float32Array(42),[a,b]=this.prev;
+    for(let i=0;i<42;i++){let v=0;for(let j=this.B[i][0];j<=this.B[i][1];j++)v=Math.max(v,T[j]);E[i]=v;fl+=(i<6?.4:1)*Math.max(0,v-Math.max(a[i],b[i],b[i-1]||0,b[i+1]||0))}
+    this.prev=[b,E];o.push(fl);return o;
   }
 }
 function clean(o){ // resta el promedio local y suaviza
@@ -182,13 +197,13 @@ class Tracker{ // sigue el pulso en vivo y predice los que vienen
     const k=Math.round((beat-this.a)/this.P),e=beat-this.a-k*this.P;
     this.a+=k*this.P;this.i+=k;
     if(Math.abs(e)<.18*this.P){this.a+=.3*e;this.bad=0}
-    else if(++this.bad>=5){this.a+=e;this.bad=0}
+    else if(++this.bad>=5){this.a+=e;this.bad=0;this.sh=e/this.P}
   }
   get on(){return this.P>0&&this.t-this.loud<1.5}
 }
 function analyze(data,sr){ // archivo completo: encuentra todos los pulsos de antemano
-  const f=new Feat(sr),o=[],rm=[],lo=[],me=[],pi=[],sa=[];
-  for(let i=0;i<data.length;i++){const r=f.push(data[i]);if(r){o.push(r[0]);rm.push(r[1]);lo.push(r[2]);me.push(Math.max(0,r[3]));pi.push(r[4]);sa.push(r[5])}}
+  const f=new Feat(sr),o=[],rm=[],ins=[[],[],[],[],[]];
+  for(let i=0;i<data.length;i++){const r=f.push(data[i]);if(r){o.push(r[0]);rm.push(r[1]);for(let j=0;j<5;j++)ins[j].push(Math.max(0,r[2+j]))}}
   const x=clean(o),N=x.length,W=1000,T=[];let prev=0;
   for(let c=0;c<N;c+=200){const s=Math.max(0,Math.min(N-W,c-W/2)),r=tempo(x.subarray(s,Math.min(N,s+W)),prev);if(r&&r.conf>.1)prev=r.P;T.push(prev)}
   const first=T.find(v=>v)||50;for(let i=0;i<T.length;i++)T[i]=T[i]||first;
@@ -206,58 +221,53 @@ function analyze(data,sr){ // archivo completo: encuentra todos los pulsos de an
   const sm=(v,k)=>{const y=Float32Array.from(v);for(let i=1;i<N;i++)y[i]=y[i-1]+k*(y[i]-y[i-1]);for(let i=N-2;i>=0;i--)y[i]=y[i+1]+k*(y[i]-y[i+1]);return y};
   const pc=(v,q)=>{const a=Float32Array.from(v).sort();return a[Math.min(a.length-1,Math.floor(q*a.length))]||0};
   const nrm=(v,min)=>{let l=pc(v.filter((_,i)=>rm[i]>.003),.06),h=pc(v,.96);if(h-l<min){const c=(h+l)/2;l=c-min/2;h=c+min/2}return v.map(x=>Math.min(1,Math.max(0,(x-l)/(h-l))))};
-  const mk=pc(me.filter(v=>v>0),.95)||1,lk=pc(lo,.97)||1,L=nrm(sm(rm.map(v=>20*Math.log10(v+1e-4)),.012),6),dn=nrm(sm(me,.006),mk*.05);
-  return{beats:out,m:Float32Array.from(me,v=>v/mk),b:Float32Array.from(lo,v=>v/lk),p:Float32Array.from(pi),s:Float32Array.from(sa),I:L.map((v,i)=>.75*v+.25*dn[i])};
+  const L=nrm(sm(rm.map(v=>20*Math.log10(v+1e-4)),.012),6);
+  // cada instrumento se mide contra sus propios golpes fuertes
+  let sn=0;const V=ins.map((v,j)=>{const pk=[],W=j==3?10:50;for(let i=0;i<N;i+=W){const a=Math.max(...v.slice(i,i+W));if(j!=3||(a>FL[3]&&Math.max(...ins[2].slice(i,i+W))<sn*.5))pk.push(a)}const m=Math.max(FL[j],pc(pk,j==3?.65:.8));if(j==2)sn=m;return Float32Array.from(v,x=>x/m)});
+  return{beats:out,V,I:L};
 }
-// ¿Va nota en este lugar? c: 0 en el pulso, 2 a mitad, 1 y 3 en los cuartos. Más intensidad, más notas.
-function wants(o,c,mode,k=0){
-  const h=(o.I-.5)*2;if(mode=='b')return c==0;
-  const v=mode=='m'?o.m:Math.max(o.m,o.b*(c==0?1:.45));
-  return v>k+(c==0?(mode=='m'?.2:.14)-.04*h:c==2?.34-.12*h:.5-.16*h);
+// Qué instrumentos marcan en este lugar. c: 0 en el pulso, 2 a mitad, 1 y 3 en los cuartos.
+function marks(v,c,on,k){
+  const w=[];for(let j=0;j<5;j++)if(on[j]&&v[j]>TH[j]+k+(c%2?.04:0)&&!(j==3&&v[2]>.6&&v[3]<1.7))w.push(j);return w;
 }
 // Convierte el análisis de un archivo en una lista de lugares (cuatro por pulso).
 function chart(A,beats){
-  const S=[],N=A.m.length;
+  const S=[],N=A.I.length;
   for(let i=0;i<beats.length;i++){
     const L=Math.min(1.5,(beats[i+1]??beats[i]+(beats[i]-beats[i-1]||.5))-beats[i])/4;
     for(let c=0;c<4;c++){
-      const t=beats[i]+c*L,o={t,c,m:0,b:0,h:0,I:0},q=Math.round(t*100),w=Math.max(2,Math.round(L*50));let pw=0,ps=0;
-      for(let j=q-w;j<q+w;j++){if(j<0||j>=N)continue;o.b=Math.max(o.b,A.b[j]);const k=j+LAG;if(k<N)o.m=Math.max(o.m,A.m[k])}
-      for(let j=q+4;j<q+4+2*w;j++)if(j<N&&A.s[j]>0){const g=A.s[j]**2;pw+=g;ps+=g*A.p[j]}
-      o.p=pw?ps/pw:0;o.I=A.I[Math.min(N-1,Math.max(0,q))]||0;S.push(o);
+      const t=beats[i]+c*L,q=Math.round(t*100),w=Math.max(2,Math.round(L*50)),v=[0,0,0,0,0];
+      for(let k=0;k<5;k++)for(let j=Math.max(0,q-w+DL[k]);j<q+w+DL[k]&&j<N;j++)v[k]=Math.max(v[k],A.V[k][j]);
+      S.push({t,c,v,I:A.I[Math.min(N-1,Math.max(0,q))]||0});
     }
   }
-  const a=S.filter(o=>o.p).map(o=>o.p).sort((x,y)=>x-y);let lo=a[a.length*.06|0]||60,hi=a[a.length*.94|0]||72;if(hi-lo<7){const c=(hi+lo)/2;lo=c-3.5;hi=c+3.5}
-  let y=.5;for(const o of S){if(o.p)y=Math.min(1,Math.max(0,(o.p-lo)/(hi-lo)));o.h=y}
   return S;
 }
-const LAG=2; // cuadros que tarda la FFT en notar un ataque
-// Versión en vivo: guarda lo que ya sonó por lugar y supone que el dibujo se repite cada 4 u 8 pulsos.
+// En vivo: guarda lo que ya sonó por lugar y supone que el ritmo se repite cada 4 u 8 pulsos.
 class Live{
-  constructor(){this.S=new Map();this.mk=.5;this.lk=.5;this.L=null;this.d=0;this.lo=null;this.hi=0;this.pl=60;this.ph=72;this.I=.5;this.v=0;this.per=16;this.q=0;this.key=0}
-  clear(){this.S.clear();this.v=0}
+  constructor(){this.S=new Map();this.M=FL.slice();this.L=null;this.lo=null;this.hi=0;this.I=.5;this.v=0;this.per=16;this.q=-1e9}
+  shift(n){this.S=new Map([...this.S].map(([q,o])=>[q-n,o]));this.q-=n} // el pulso se corrió: reacomoda lo aprendido
+  clear(){this.S.clear();this.v=0;this.q=-1e9}
   push(d,g){
-    const[,r,b,m,p,s,t]=d;this.lk=Math.max(b,this.lk*.9995,.05);
-    if(r>.0012){const l=20*Math.log10(r+1e-4);this.L=this.L===null?l:this.L+.012*(l-this.L);
+    const r=d[1],t=d[7];
+    if(r>0){const l=20*Math.log10(r+1e-4);this.L=this.L===null?l:this.L+.012*(l-this.L);
       if(++this.v>150){if(this.lo===null){this.lo=this.L-3;this.hi=this.L+3}
         this.lo=Math.min(this.L,this.lo+.0004*(this.L-this.lo));this.hi=Math.max(this.L,this.hi+.0004*(this.L-this.hi));
-        let a=this.lo,z=this.hi;if(z-a<6){const c=(a+z)/2;a=c-3;z=c+3}
-        this.I+=.05*(.75*(this.L-a)/(z-a)+.25*Math.min(1,this.d*6)-this.I)}}
-    if(m>=0){this.mk=Math.max(m,this.mk*.999,.5);this.d+=.01*(m/this.mk-this.d)}
-    if(!g)return;
-    const at=x=>{const q=Math.round((x-g.a)/g.P*4)+4*g.i;let o=this.S.get(q);if(!o){o={m:0,b:0,pw:0,ps:0,I:this.I};this.S.set(q,o);if(q>this.q){this.q=q;this.S.delete(q-160);if(q%4==0)this.match()}}return o};
-    let o=at(t);o.b=Math.max(o.b,b/this.lk);o.I=this.I;
-    if(m>=0){o=at(t-LAG/100);o.m=Math.max(o.m,m/this.mk*1.15);if(s>0){o=at(t-.04-g.P/8);const w=s*s;o.pw+=w;o.ps+=w*p;const c=o.ps/o.pw;this.pl=Math.min(c,this.pl+.0006*(c-this.pl));this.ph=Math.max(c,this.ph+.0006*(c-this.ph))}}
+        let a=this.lo,z=this.hi;if(z-a<6){const c=(a+z)/2;a=c-3;z=c+3}this.I+=.05*((this.L-a)/(z-a)-this.I)}}
+    for(let j=0;j<5;j++){
+      const v=d[2+j];if(v<0)continue;if(j==2)this.sn=Math.max(v,(this.sn||0)*.8);if(j!=3||(this.sn<this.M[2]*.4&&(v>FL[3]||this.v%4==0)))this.M[j]=Math.max(FL[j],v>this.M[j]?this.M[j]+.35*(v-this.M[j]):this.M[j]*.9994);if(!g)continue;
+      const q=Math.round((t-DL[j]/100-g.a)/g.P*4)+4*g.i;let o=this.S.get(q);
+      if(!o){o={v:[0,0,0,0,0],I:this.I};this.S.set(q,o);if(q>this.q){this.q=q;this.S.delete(q-160);if(q%4==0)this.match()}}
+      o.v[j]=Math.max(o.v[j],v/this.M[j]);if(j==2)o.I=this.I;
+    }
   }
   match(){ // ¿se repite mejor cada 4 pulsos o cada 8?
-    const e=n=>{let s=0,k=0;for(let q=this.q-33;q<this.q-1;q++){const a=this.S.get(q),b=this.S.get(q-n);if(a&&b){s+=Math.abs(a.m-b.m);if(a.pw&&b.pw)s+=.1*Math.min(5,Math.abs(a.ps/a.pw-b.ps/b.pw));k++}}return k>20?s/k:9};
+    const e=n=>{let s=0,k=0;for(let q=this.q-36;q<this.q-4;q++){const a=this.S.get(q),b=this.S.get(q-n);if(a&&b){for(let j=0;j<5;j++)s+=Math.abs(a.v[j]-b.v[j]);k++}}return k>20?s/k:9};
     this.per=e(32)<e(16)*.9?32:16;
   }
-  get(q){
-    let o=this.S.get(q);const now=q<this.q;if(!now){let k=q;while(k>=this.q)k-=this.per;o=this.S.get(k)}
-    if(!o)return{m:0,b:1,h:.5,I:this.I};
-    const sp=Math.max(7,this.ph-this.pl),md=(this.ph+this.pl)/2;
-    return{m:o.m,b:o.b,h:o.pw?Math.min(1,Math.max(0,(o.ps/o.pw-md)/sp+.5)):null,I:now?o.I:this.I};
+  get(q,late){ // late: lugares que ya sonaron pero cuyo detector todavía no respondió
+    const done=q<this.q-late;let k=q;if(!done)while(k>=this.q-late)k-=this.per;
+    const o=this.S.get(k);return o?{v:o.v,I:done?o.I:this.I}:{v:[0,0,0,0,0],I:this.I};
   }
 }
 </script>
@@ -268,9 +278,9 @@ const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),media=$('
 const say=(t,bad)=>{$('msg').textContent=t;$('msg').classList.toggle('bad',!!bad)},perf=()=>performance.now()/1000;
 let src='',tr=null,lv=null,A=null,beats=null,vid=null,fac=1,man={P:.5,a:perf()},ac=null,nodes=[],stream=null,coff=null,job=0,objUrl='';
 const cfg={};
-for(const id of['mode','place','lead','size','op','off','click','sens','gate']){
-  const el=$(id);try{const s=localStorage.getItem('cuerda2-'+id);if(s!==null)el.value=s}catch{}
-  const up=()=>{cfg[id]=el.tagName=='SELECT'&&id!='click'?el.value:+el.value;if(id=='place')stage.classList.toggle('under',el.value=='under');const o=el.parentNode.querySelector('output');if(o)o.textContent=el.value;try{localStorage.setItem('cuerda2-'+id,el.value)}catch{}};
+for(const id of['place','lead','size','op','off','click','sens','gate']){
+  const el=$(id);try{const s=localStorage.getItem('cuerda3-'+id);if(s!==null)el.value=s}catch{}
+  const up=()=>{cfg[id]=el.tagName=='SELECT'&&id!='click'?el.value:+el.value;if(id=='place')stage.classList.toggle('under',el.value=='under');const o=el.parentNode.querySelector('output');if(o)o.textContent=el.value;try{localStorage.setItem('cuerda3-'+id,el.value)}catch{}};
   el.addEventListener('input',up);up();
 }
 const mark=s=>{src=s;document.querySelectorAll('[data-src]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.src==s))};
@@ -282,8 +292,8 @@ async function listen(node,keep){
   await ac.ready;
   const w=new AudioWorkletNode(ac,'onset',{numberOfOutputs:1}),z=ac.createGain(),k=new Tracker(),l=new Live();z.gain.value=0;
   w.port.onmessage=({data:d})=>{const P=k.P;
-    level=Math.max(d[1],level*.97);open=level>10**(gateDb()/20);if(!open){d[0]=d[1]=d[2]=0;if(d[3]>0)d[3]=0;d[5]=0}
-    k.push(d[0],d[1],d[6]);if(P&&k.P&&Math.abs(k.P/P-1)>.05)l.clear();l.push(d,grid(k))};node.connect(w).connect(z).connect(ac.destination);nodes.push(w,z);if(!keep)nodes.push(node);else nodes.push({disconnect:()=>node.disconnect(w)});tr=k;lv=l;
+    level=Math.max(d[1],level*.97);open=level>10**(gateDb()/20);if(!open){for(let i=0;i<7;i++)if(d[i]>0)d[i]=0}
+    k.push(d[0],d[1],d[7]);if(P&&k.P&&Math.abs(k.P/P-1)>.05)l.clear();if(k.sh){fac<1?l.clear():l.shift(Math.round(k.sh*4*fac));k.sh=0}l.push(d,grid(k))};node.connect(w).connect(z).connect(ac.destination);nodes.push(w,z);if(!keep)nodes.push(node);else nodes.push({disconnect:()=>node.disconnect(w)});tr=k;lv=l;
 }
 function clearMedia(){job++;media.textContent='';vid=null;document.querySelector('[data-src=vid]').hidden=true;beats=null;A=null;if(objUrl)URL.revokeObjectURL(objUrl);objUrl=''}
 function mkVideo(u,cors){
@@ -307,7 +317,7 @@ $('f').addEventListener('submit',e=>{
   if(h=='vimeo.com'&&(m=u.pathname.match(/\/(\d+)(?:\/(\w+))?/))){frame('https://player.vimeo.com/video/'+m[1]+(m[2]?'?h='+m[2]:''));return say('Video puesto. Dale play y elegí de dónde sale el ritmo.')}
   if(/\.(mp4|webm|ogv|ogg|mov|m4v|mp3|wav|m4a)$/i.test(u.pathname)){
     const v=mkVideo(u.href,true),j=job;say('Cargando el video.');
-    v.addEventListener('loadedmetadata',()=>{if(j!=job)return;say('Listo. Dale play. Mientras tanto leo la canción entera para adelantarme a la melodía.');
+    v.addEventListener('loadedmetadata',()=>{if(j!=job)return;say('Listo. Dale play. Mientras tanto leo la canción entera para adelantarme a los ritmos.');
       full(async()=>{const q=await fetch(u.href);if(!q.ok||+q.headers.get('content-length')>5e8)throw 0;return q.arrayBuffer()},v,j)},{once:true});
     v.addEventListener('play',()=>direct(v),{once:true});
     v.addEventListener('error',()=>{if(j!=job)return;stopAudio();const w=mkVideo(u.href,false);
@@ -332,7 +342,7 @@ $('file').onchange=async e=>{
 // Analiza la canción entera de antemano, así la melodía que viene es la real.
 async function full(get,v,j){
   try{
-    const C=window.OfflineAudioContext||webkitOfflineAudioContext,b=await new C(1,1,12000).decodeAudioData(await get());
+    const C=window.OfflineAudioContext||webkitOfflineAudioContext,b=await new C(1,1,24000).decodeAudioData(await get());
     if(j!=job)return true;const d=b.getChannelData(0);
     if(b.numberOfChannels>1){const r=b.getChannelData(1);for(let i=0;i<d.length;i++)d[i]=(d[i]+r[i])/2}
     const u=URL.createObjectURL(new Blob([$('eng').textContent+';onmessage=e=>postMessage(analyze(e.data[0],e.data[1]))'],{type:'text/javascript'})),w=new Worker(u);
@@ -340,7 +350,7 @@ async function full(get,v,j){
     if(j!=job)return true;if(q.beats.length<4)return false;
     v.full=q;if(src=='man')return true;
     if(!src||src=='vid'){stopAudio();useFull(v)}
-    say('Listo: melodía e intensidad leídas de la canción entera.'+(v.paused?' Dale play.':''));return true;
+    say('Listo: ritmos leídos de la canción entera.'+(v.paused?' Dale play.':''));return true;
   }catch{return false}
 }
 function useFull(v){A=v.full;remap();mark('vid')}
@@ -400,6 +410,11 @@ const setf=f=>{fac=Math.min(4,Math.max(.25,f));lv?.clear();remap()};$('half').on
 /* lista de pulsos entre dos momentos */
 const sens=()=>(50-cfg.sens)/100*.7+(src=='mic'?.06:0),gateDb=()=>src=='mic'?cfg.gate:cfg.gate-15;
 let level=0,open=false;
+const INS=[['Bombo','#ff6a3d'],['Bajo','#b388ff'],['Caja y palmas','#ffd23f'],['Platillos','#7fe3ff'],['Melodía y voz','#7dff9b']];
+let on=[1,0,1,0,1];try{const q=JSON.parse(localStorage.getItem('linea-ins'));if(Array.isArray(q)&&q.length==5)on=q.map(x=>x?1:0)}catch{}
+$('ins').innerHTML=INS.map((x,i)=>`<button data-i="${i}" aria-pressed="${!!on[i]}" style="--c:${x[1]}"><i></i>${x[0]}</button>`).join('');
+const chips=[...$('ins').children];chips.forEach((b,i)=>b.onclick=()=>{on[i]^=1;b.setAttribute('aria-pressed',!!on[i]);try{localStorage.setItem('linea-ins',JSON.stringify(on))}catch{}});
+const lit=[-9,-9,-9,-9,-9];
 const mod=(a,b)=>((a%b)+b)%b;
 function now(){
   if(src=='man')return clock();if(beats)return vid.currentTime;
@@ -413,17 +428,17 @@ function grid(k){ // grilla de pulsos en vivo, con mitad o doble aplicado
 // Lugares entre a y b: {t, h altura 0-1, I intensidad 0-1, n si lleva nota}
 function slots(a,b){
   const out=[];
-  if(src=='man'){const P=man.P/fac;for(let k=Math.ceil((a-man.a)/P);man.a+k*P<=b;k++)out.push({t:man.a+k*P,h:.5,I:.5,n:true,c:0});return out}
+  if(src=='man'){const P=man.P/fac;for(let k=Math.ceil((a-man.a)/P);man.a+k*P<=b;k++)out.push({t:man.a+k*P,I:.5,w:[0],c:0});return out}
   if(beats){
     const sh=cfg.off/1000-.05;let lo=0,hi=beats.length;while(lo<hi){const m=lo+hi>>1;beats[m].t-sh<a?lo=m+1:hi=m}
-    for(;lo<beats.length&&beats[lo].t-sh<=b;lo++){const o=beats[lo];out.push({t:o.t-sh,h:o.h,I:o.I,c:o.c,n:wants(o,o.c,cfg.mode,sens())})}
+    for(;lo<beats.length&&beats[lo].t-sh<=b;lo++){const o=beats[lo];out.push({t:o.t-sh,v:o.v,I:o.I,c:o.c,w:marks(o.v,o.c,on,sens())})}
     return out;
   }
-  const g=tr?.on&&grid(tr);if(!g)return out;let h=.5;const S=g.P/4;
-  for(let k=Math.ceil((a-g.a)/S);g.a+k*S<=b;k++){const q=k+4*g.i,c=mod(q,4),o=lv.get(q);if(o.h!==null)h=o.h;out.push({t:g.a+k*S,h,I:Math.min(1,Math.max(0,o.I)),c,n:wants(o,c,cfg.mode,sens())})}
+  const g=tr?.on&&grid(tr);if(!g)return out;const S=g.P/4,late=Math.ceil(.16/S)+1;
+  for(let k=Math.ceil((a-g.a)/S);g.a+k*S<=b;k++){const q=k+4*g.i,c=mod(q,4),o=lv.get(q,late);out.push({t:g.a+k*S,v:o.v,I:Math.min(1,Math.max(0,o.I)),c,w:marks(o.v,c,on,sens())})}
   return out;
 }
-const gen=(a,b)=>slots(a,b).filter(o=>o.n).map(o=>o.t);
+const gen=(a,b)=>slots(a,b).filter(o=>o.w.length).map(o=>o.t);
 function bpmNow(t){
   if(src=='man')return 60/man.P*fac;
   if(beats){const q=slots(t-4,t+4).filter(o=>o.c==0);return q.length>2?60*(q.length-1)/(q.at(-1).t-q[0].t):0}
@@ -457,43 +472,39 @@ let hudAt=0;
 function draw(){
   requestAnimationFrame(draw);
   const W=stage.clientWidth,H=stage.clientHeight,D=Math.min(2,devicePixelRatio||1),z=cfg.size/100,under=cfg.place=='under';
-  const sh=Math.min(H*.3,Math.max(46,Math.min(104,H*.15))*z),R=sh*.15,x0=under?0:W*.03,x1=W-x0,y1=H-(under?6:W<600?30:46),y0=y1-sh;
+  const sh=Math.min(H*.3,Math.max(44,Math.min(92,H*.13))*z),R=sh*.15,x0=under?0:W*.03,x1=W-x0,y1=H-(under?6:W<600?30:46),y0=y1-sh;
   stage.style.setProperty('--sh',sh+12+'px');
   if(cv.width!=Math.round(W*D)||cv.height!=Math.round(H*D)){cv.width=Math.round(W*D);cv.height=Math.round(H*D)}
   g.setTransform(D,0,0,D,0,0);g.clearRect(0,0,W,H);
-  const t=now(),p=perf(),X=x0+(x1-x0)*.2,v=(x1-X)/cfg.lead,back=(X-x0)/v,S=slots(t-back-.6,t+cfg.lead+.6),notes=S.filter(o=>o.n);
+  const t=now(),p=perf(),X=x0+(x1-x0)*.2,v=(x1-X)/cfg.lead,back=(X-x0)/v,S=slots(t-back-.6,t+cfg.lead+.6),notes=S.filter(o=>o.w.length);
   const past=notes.filter(o=>o.t<=t).at(-1),moving=!vid||!vid.paused||(src&&src!='man'&&src!='vid'),pulse=past?Math.exp(-(t-past.t)*9)*(.5+.5*past.I):0;
-  if(past&&(lastBeat===null||Math.abs(past.t-lastBeat)>.07)){if(lastBeat!==null&&moving){tick();if(idle<9){idle++;if(Math.abs(lastBeat-lastHit)>.13)streak=0}}lastBeat=past.t}
-  // altura en la franja: la melodía la mueve, la intensidad la abre
-  const mid=(y0+y1)/2,Y=o=>mid-(o.h-.5)*(sh-R*2.9)*(.65+.35*o.I),px=o=>X+(o.t-t)*v;
-  const hue=i=>`rgb(${255},${Math.round(190-105*i)},${Math.round(120-75*i)})`;
+  if(past&&(lastBeat===null||Math.abs(past.t-lastBeat)>.07)){if(lastBeat!==null&&moving){tick();for(const j of past.w)lit[j]=p;if(idle<9){idle++;if(Math.abs(lastBeat-lastHit)>.13)streak=0}}lastBeat=past.t}
+  const mid=(y0+y1)/2,px=o=>X+(o.t-t)*v;
   g.save();g.beginPath();g.roundRect(x0,y0,x1-x0,sh,under?0:10);g.clip();
   g.fillStyle=`rgba(24,9,7,${under?1:cfg.op/100})`;g.fillRect(x0,y0,x1-x0,sh);
-  let yr=mid;
-  if(S.length>1){
-    // banda de intensidad
-    const e=S.filter(o=>o.c==0);if(e.length>1){g.beginPath();e.forEach(o=>g.lineTo(px(o),mid-sh*.5*(.08+.88*o.I)));e.slice().reverse().forEach(o=>g.lineTo(px(o),mid+sh*.5*(.08+.88*o.I)));g.closePath();g.fillStyle='rgba(255,106,61,.38)';g.fill()}
-    // la cuerda pasa por la melodía
-    const path=()=>{g.beginPath();g.moveTo(px(S[0]),Y(S[0]));for(let i=1;i<S.length;i++){const a=S[i-1],b=S[i],m=(px(a)+px(b))/2;g.bezierCurveTo(m,Y(a),m,Y(b),px(b),Y(b))}};
-    path();g.strokeStyle='rgba(20,8,6,.8)';g.lineWidth=R*.5+3;g.stroke();path();g.strokeStyle='#fbeedb';g.lineWidth=Math.max(2,R*.22*(1+pulse));g.stroke();
-    const i=S.findIndex(o=>o.t>t);if(i>0){const a=S[i-1],b=S[i],f=(t-a.t)/(b.t-a.t),k=f*f*(3-2*f);yr=Y(a)+(Y(b)-Y(a))*k}
-    for(let j=0;j<notes.length;j++){
-      const o=notes[j],gap=Math.min(o.t-(notes[j-1]?.t??-9e9),(notes[j+1]?.t??9e9)-o.t)*v,gone=o.t<t,r=Math.max(3,Math.min(gap*.46,R*(.6+.75*o.I)*(o.c%2?.75:1)));g.globalAlpha=gone?Math.max(0,.55-(t-o.t)/back*.55):1;
-      g.beginPath();g.arc(px(o),Y(o),r,0,7);g.fillStyle=hue(o.I);g.fill();g.strokeStyle='#24110f';g.lineWidth=2;g.stroke();
-    }
-    g.globalAlpha=1;
-  }else{g.strokeStyle='#fbeedb';g.lineWidth=2;g.beginPath();g.moveTo(x0,mid);g.lineTo(x1,mid);g.stroke()}
-  // aro: va montado en la cuerda
-  g.beginPath();g.arc(X,yr,R*1.55*(1+.3*pulse),0,7);g.strokeStyle='#24110f';g.lineWidth=R*.3+3;g.stroke();g.strokeStyle=pulse>.35?'#fff':'#fbeedb';g.lineWidth=R*.3;g.stroke();
-  if(p-hitAt<.15){g.fillStyle='#fbeedbaa';g.fill()}
+  // línea fija, con una rayita en cada pulso
+  g.fillStyle='rgba(20,8,6,.7)';g.fillRect(x0,mid-3,x1-x0,6);g.fillStyle='#fbeedb';g.fillRect(x0,mid-1.5,x1-x0,3);
+  g.globalAlpha=.45;for(const o of S)if(o.c==0)g.fillRect(px(o)-1,mid-sh*.16,2,sh*.32);g.globalAlpha=1;
+  const bw=S.length>4?(S[4].t-S[0].t)*v:99; // que no se encimen los de medio pulso
+  const RAD=[2.05,2.6,1.5,.5,1]; // bajo por fuera, después bombo, caja, melodía y platillo al centro
+  for(let j=0;j<notes.length;j++){
+    const o=notes[j],gone=o.t<t,k=Math.min(bw*.088,R*(.75+.4*o.I));if(gone&&t-o.t>back)continue;g.globalAlpha=gone?Math.max(0,.4-(t-o.t)/back*.4):1;
+    for(const i of[1,0,2,4,3]){if(!o.w.includes(i))continue;
+      g.beginPath();g.arc(px(o),mid,k*RAD[i],0,7);if(i==1){g.lineWidth=k*.42+3;g.strokeStyle='#1d0d0b';g.stroke();g.lineWidth=k*.42;g.strokeStyle=INS[1][1];g.stroke()}else{g.fillStyle=INS[i][1];g.fill();g.strokeStyle='#1d0d0b';g.lineWidth=2;g.stroke()}}
+  }
+  g.globalAlpha=1;
+  // aro fijo
+  g.beginPath();g.arc(X,mid,R*3,0,7);g.strokeStyle='#1d0d0b';g.lineWidth=R*.3+3;g.stroke();g.strokeStyle=past&&pulse>.3?INS[past.w[0]][1]:'#fbeedb';g.lineWidth=R*.3;g.stroke();
+  if(p-hitAt<.15){g.fillStyle='#fbeedb99';g.fill()}
   g.restore();
   if(idle<8){g.lineWidth=4;g.strokeStyle='#24110f';g.fillStyle='#fbeedb';g.font='700 '+Math.max(14,Math.min(18,sh*.2))+'px "Familjen Grotesk",sans-serif';
     const s=(p-wordAt<.8?word+'. ':'')+score+' puntos, racha '+streak;g.textAlign='left';g.strokeText(s,x0+8,y0-8);g.fillText(s,x0+8,y0-8)}
   const pad=$('pad').style;pad.left=X+'px';pad.top=mid+'px';pad.width=pad.height=Math.max(56,sh)+'px';
   if(p-hudAt>.1){hudAt=p;const li=tr&&!beats,db=li&&level>0?20*Math.log10(level):-70,w=x=>Math.max(0,Math.min(100,(x+70)/70*100));
+    chips.forEach((b,i)=>b.firstChild.style.boxShadow=p-lit[i]<.13?'0 0 0 5px '+INS[i][1]+'88':'');
     $('lv').firstChild.style.width=w(db)+'%';$('lv').lastChild.style.left=w(gateDb())+'%';$('lv').classList.toggle('on',li&&open);$('lvt').textContent=!li?'nada':db<-65?'silencio':open?'se escucha':'muy bajo, ignorado';
     const b=bpmNow(t);$('bpm').textContent=b?b.toFixed(0):'--';
-    $('st').textContent=src=='man'?'a mano':beats?'melodía completa leída':!tr?'sin sonido':p+coff-tr.loud>1.5?'silencio':!tr.P?'buscando el pulso':tr.conf<.2?'pulso dudoso':'siguiendo en vivo'}
+    $('st').textContent=src=='man'?'a mano':beats?'canción completa leída':!tr?'sin sonido':p+coff-tr.loud>1.5?'silencio':!tr.P?'buscando el pulso':tr.conf<.2?'pulso dudoso':'siguiendo en vivo'}
 }
 draw();
 /* contador de visitas (servicio externo gratuito Abacus) */
