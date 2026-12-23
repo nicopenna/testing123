@@ -29,7 +29,9 @@ form{display:flex;gap:8px;flex:1 1 340px}form input{flex:1;background:#1a0b0a!im
 #bpm{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
 #stage.under #media{bottom:var(--sh,110px);height:auto}
 #exit{position:absolute;top:12px;right:12px}
-#msg{min-height:3em;margin:4px 0 10px;color:var(--soft)}
+#msg{margin:4px 0 14px;padding:10px 14px;border-radius:8px;background:#351a15}#msg.bad{background:#7a1f12;font-weight:600}
+#lv{position:relative;height:16px;margin-top:10px;background:#1a0b0a;border-radius:8px;overflow:hidden}#lv i{position:absolute;inset:0 auto 0 0;background:var(--soft)}#lv.on i{background:var(--hot)}#lv u{position:absolute;top:0;bottom:0;width:3px;background:var(--ink)}
+select{max-width:100%}button:disabled{opacity:.45;cursor:default}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 h2{font-size:18px;margin:18px 0 6px}
 .sets{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px 24px}
@@ -51,16 +53,22 @@ footer{color:var(--soft);border-top:1px solid var(--line);margin-top:20px}
     <button id="exit" hidden>Salir</button>
   </div>
   <div id="hud"><span id="bpm">--</span> BPM, <span id="st">sin sonido</span></div>
-  <p id="msg" role="status">Poné un video y elegí de dónde escuchar el ritmo. BPM son los pulsos por minuto.</p>
 
   <h2>De dónde sale el ritmo</h2>
   <div class="row">
-    <button data-src="vid" aria-pressed="false">El video</button>
-    <button data-src="mic" aria-pressed="false">Micrófono</button>
+    <button data-src="vid" aria-pressed="false" hidden>El video</button>
+    <button data-src="pc" aria-pressed="false">Sonido de la PC</button>
     <button data-src="self" aria-pressed="false">Sonido de esta pestaña</button>
-    <button data-src="other" aria-pressed="false">Capturar otra pestaña</button>
+    <button data-src="other" aria-pressed="false">Imagen y sonido de otra pestaña</button>
+    <button data-src="mic" aria-pressed="false">Micrófono</button>
     <button data-src="man" aria-pressed="false">A mano</button>
     <button id="stop">Parar</button>
+  </div>
+  <p id="msg" role="status">Poné un video y elegí de dónde escuchar el ritmo. BPM son los pulsos por minuto.</p>
+  <div class="sets" id="in">
+    <div>Nivel que entra: <b id="lvt">nada</b><div id="lv"><i></i><u></u></div></div>
+    <label>Ignorar lo que suene más bajo que la marca<input type="range" id="gate" min="-60" max="-10" step="1" value="-36"></label>
+    <label>Entrada de audio<br><select id="dev"><option value="">La de siempre</option></select></label>
   </div>
   <div class="row">
     <button id="tap">Marcar pulso (T)</button>
@@ -73,6 +81,7 @@ footer{color:var(--soft);border-top:1px solid var(--line);margin-top:20px}
   <div class="sets">
     <label>Las notas siguen<br><select id="mode"><option value="x">Melodía y bombo</option><option value="m">Solo la melodía</option><option value="b">Solo el pulso</option></select></label>
     <label>Lugar<br><select id="place"><option value="on">Sobre el video, abajo</option><option value="under">Debajo del video, sin taparlo</option></select></label>
+    <label>Cantidad de notas: <output></output><input type="range" id="sens" min="0" max="100" step="5" value="50"></label>
     <label>Anticipación: <output></output> s<input type="range" id="lead" min="0.8" max="8" step="0.1" value="4"></label>
     <label>Tamaño: <output></output> %<input type="range" id="size" min="50" max="180" step="5" value="100"></label>
     <label>Fondo de la franja: <output></output> %<input type="range" id="op" min="0" max="100" step="5" value="45"></label>
@@ -153,7 +162,7 @@ class Tracker{ // sigue el pulso en vivo y predice los que vienen
   constructor(){this.o=[];this.t=0;this.n=0;this.P=0;this.a=0;this.i=0;this.conf=0;this.cn=0;this.cP=0;this.bad=0;this.loud=-9;this.rms=0}
   push(o,r,t){
         this.o.push(o);if(this.o.length>1000)this.o.shift();
-    this.t=t;this.rms=r;if(r>.0012)this.loud=t;
+    this.t=t;this.rms=r;if(r>0)this.loud=t;
     if(++this.n%25==0&&this.o.length>=350)this.update();
   }
   update(){
@@ -201,10 +210,10 @@ function analyze(data,sr){ // archivo completo: encuentra todos los pulsos de an
   return{beats:out,m:Float32Array.from(me,v=>v/mk),b:Float32Array.from(lo,v=>v/lk),p:Float32Array.from(pi),s:Float32Array.from(sa),I:L.map((v,i)=>.75*v+.25*dn[i])};
 }
 // ¿Va nota en este lugar? c: 0 en el pulso, 2 a mitad, 1 y 3 en los cuartos. Más intensidad, más notas.
-function wants(o,c,mode){
+function wants(o,c,mode,k=0){
   const h=(o.I-.5)*2;if(mode=='b')return c==0;
   const v=mode=='m'?o.m:Math.max(o.m,o.b*(c==0?1:.45));
-  return v>(c==0?(mode=='m'?.2:.14)-.04*h:c==2?.34-.12*h:.5-.16*h);
+  return v>k+(c==0?(mode=='m'?.2:.14)-.04*h:c==2?.34-.12*h:.5-.16*h);
 }
 // Convierte el análisis de un archivo en una lista de lugares (cuatro por pulso).
 function chart(A,beats){
@@ -256,10 +265,10 @@ class Live{
 /* ---------- PÁGINA ---------- */
 {
 const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),media=$('media'),stage=$('stage');
-const say=t=>$('msg').textContent=t,perf=()=>performance.now()/1000;
+const say=(t,bad)=>{$('msg').textContent=t;$('msg').classList.toggle('bad',!!bad)},perf=()=>performance.now()/1000;
 let src='',tr=null,lv=null,A=null,beats=null,vid=null,fac=1,man={P:.5,a:perf()},ac=null,nodes=[],stream=null,coff=null,job=0,objUrl='';
 const cfg={};
-for(const id of['mode','place','lead','size','op','off','click']){
+for(const id of['mode','place','lead','size','op','off','click','sens','gate']){
   const el=$(id);try{const s=localStorage.getItem('cuerda2-'+id);if(s!==null)el.value=s}catch{}
   const up=()=>{cfg[id]=el.tagName=='SELECT'&&id!='click'?el.value:+el.value;if(id=='place')stage.classList.toggle('under',el.value=='under');const o=el.parentNode.querySelector('output');if(o)o.textContent=el.value;try{localStorage.setItem('cuerda2-'+id,el.value)}catch{}};
   el.addEventListener('input',up);up();
@@ -272,11 +281,13 @@ async function listen(node,keep){
   if(!ac.ready){const u=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));ac.ready=ac.audioWorklet.addModule(u)}
   await ac.ready;
   const w=new AudioWorkletNode(ac,'onset',{numberOfOutputs:1}),z=ac.createGain(),k=new Tracker(),l=new Live();z.gain.value=0;
-  w.port.onmessage=({data:d})=>{const P=k.P;k.push(d[0],d[1],d[6]);if(P&&k.P&&Math.abs(k.P/P-1)>.05)l.clear();l.push(d,grid(k))};node.connect(w).connect(z).connect(ac.destination);nodes.push(w,z);if(!keep)nodes.push(node);else nodes.push({disconnect:()=>node.disconnect(w)});tr=k;lv=l;
+  w.port.onmessage=({data:d})=>{const P=k.P;
+    level=Math.max(d[1],level*.97);open=level>10**(gateDb()/20);if(!open){d[0]=d[1]=d[2]=0;if(d[3]>0)d[3]=0;d[5]=0}
+    k.push(d[0],d[1],d[6]);if(P&&k.P&&Math.abs(k.P/P-1)>.05)l.clear();l.push(d,grid(k))};node.connect(w).connect(z).connect(ac.destination);nodes.push(w,z);if(!keep)nodes.push(node);else nodes.push({disconnect:()=>node.disconnect(w)});tr=k;lv=l;
 }
-function clearMedia(){job++;media.textContent='';vid=null;beats=null;A=null;if(objUrl)URL.revokeObjectURL(objUrl);objUrl=''}
+function clearMedia(){job++;media.textContent='';vid=null;document.querySelector('[data-src=vid]').hidden=true;beats=null;A=null;if(objUrl)URL.revokeObjectURL(objUrl);objUrl=''}
 function mkVideo(u,cors){
-  const v=document.createElement('video');v.controls=true;v.playsInline=true;if(cors)v.crossOrigin='anonymous';v.src=u;media.replaceChildren(v);vid=v;return v;
+  const v=document.createElement('video');v.controls=true;v.playsInline=true;if(cors)v.crossOrigin='anonymous';v.src=u;media.replaceChildren(v);vid=v;document.querySelector('[data-src=vid]').hidden=false;return v;
 }
 function frame(u,box){
   const f=document.createElement('iframe');f.src=u;f.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';f.referrerPolicy='strict-origin-when-cross-origin';
@@ -339,6 +350,7 @@ function remap(){
   beats=chart(A,b);
 }
 const raw={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+const linux=/Linux/.test(navigator.platform)&&!/Android/.test(navigator.userAgent);
 async function pick(s){
   if(s=='vid'){
     if(!vid)return say('Esto es para archivos o direcciones directas a un video (.mp4, .webm). Para YouTube y otros sitios usá las otras fuentes.');
@@ -346,19 +358,32 @@ async function pick(s){
     return say('Leyendo el ritmo del video.');
   }
   if(s=='man'){stopAudio();beats=null;mark('man');man.a=clock();say('Marcá el pulso con la tecla T o el botón, al menos cuatro veces, o escribí el BPM.');return}
-  if(s!='mic'&&!navigator.mediaDevices?.getDisplayMedia)return say('Este navegador no permite capturar pestañas (pasa en los celulares). Usá Micrófono.');
+  const scr=s!='mic';
+  if(scr&&!navigator.mediaDevices?.getDisplayMedia)return say('Este navegador no deja tomar el sonido (en los celulares nunca se puede). En la compu, usá Chrome o Edge.',1);
   if(!navigator.mediaDevices)return say('El micrófono necesita una dirección https. Subí la página a Netlify.');
   try{
-    const st=s=='mic'?await navigator.mediaDevices.getUserMedia({audio:raw})
-      :await navigator.mediaDevices.getDisplayMedia({video:true,audio:{...raw,suppressLocalAudioPlayback:false},...(s=='self'?{preferCurrentTab:true,selfBrowserSurface:'include'}:{selfBrowserSurface:'exclude',surfaceSwitching:'include'})});
-    if(!st.getAudioTracks().length){st.getTracks().forEach(t=>t.stop());return say('No llegó sonido. Elegí una pestaña y dejá activado compartir el audio de la pestaña.')}
+    say(!scr?'Aceptá el permiso del micrófono.':s=='pc'?linux?'En Linux el navegador solo comparte sonido de pestañas. En la ventana que se abre, elegí la pestaña donde suena la música y dejá el audio activado.':'En la ventana que se abre: elegí Toda la pantalla y activá compartir el audio del sistema.':s=='self'?'En la ventana que se abre: aceptá compartir esta pestaña con el audio activado.':'En la ventana que se abre: elegí la pestaña del video y activá compartir el audio.');
+    const o={video:s=='other'?true:{frameRate:5},audio:{...raw,suppressLocalAudioPlayback:false}};
+    if(s=='pc'){o.video.displaySurface=linux?'browser':'monitor';o.systemAudio='include';o.windowAudio='system';o.monitorTypeSurfaces='include';o.selfBrowserSurface='include'}
+    if(s=='self'){o.preferCurrentTab=true;o.selfBrowserSurface='include'}
+    if(s=='other'){o.video={displaySurface:'browser'};o.selfBrowserSurface='exclude';o.surfaceSwitching='include'}
+    if(scr&&window.CaptureController){const c=new CaptureController();try{c.setFocusBehavior('no-focus-change')}catch{}o.controller=c}
+    const id=$('dev').value,st=scr?await navigator.mediaDevices.getDisplayMedia(o):await navigator.mediaDevices.getUserMedia({audio:id?{...raw,deviceId:{exact:id}}:raw});
+    if(!st.getAudioTracks().length){st.getTracks().forEach(t=>t.stop());return say('Se compartió la imagen pero sin sonido. Probá otra vez y activá la opción de compartir audio, que está abajo en esa ventana. Si no aparece, tu navegador o sistema no la tiene: usá Chrome o Edge, o elegí una pestaña en vez de la pantalla.',1)}
+    if(!scr)devices();
     stopAudio();beats=null;
     if(s=='other'){clearMedia();const v=document.createElement('video');v.muted=true;v.playsInline=true;v.autoplay=true;v.srcObject=new MediaStream(st.getVideoTracks());media.replaceChildren(v)}
     stream=st;mark(s);await audio();await listen(ac.createMediaStreamSource(new MediaStream(st.getAudioTracks())));
-    st.getAudioTracks()[0].addEventListener('ended',()=>{if(stream==st){stopAudio();say('Se cortó la fuente de sonido.')}});
-    say('Escuchando. Necesita unos 4 segundos de música con ritmo claro para engancharse.');
-  }catch(e){say(e.name=='NotAllowedError'?'No diste permiso, así que no puedo escuchar.':'No pude abrir esa fuente: '+e.message)}
+    st.getAudioTracks()[0].addEventListener('ended',()=>{if(stream==st){stopAudio();say('Se cortó la fuente de sonido.',1)}});
+    say('Escuchando '+({mic:'el micrófono',pc:'la PC',self:'esta pestaña',other:'la otra pestaña'})[s]+'. Dale play a la música; en unos 4 segundos se engancha.');
+  }catch(e){say(e.name=='NotAllowedError'?'No se compartió nada: se canceló la ventana o el permiso está bloqueado.':e.name=='NotReadableError'?'El sistema no dejó leer ese sonido. Probá con Sonido de esta pestaña.':'No pude abrir esa fuente: '+e.message,1)}
 }
+async function devices(){ // permite elegir, por ejemplo, Mezcla estéreo en Windows
+  try{const l=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind=='audioinput'&&d.deviceId&&d.deviceId!='default'&&d.label),v=$('dev').value;
+    $('dev').replaceChildren(new Option('La de siempre',''),...l.map(d=>new Option(d.label,d.deviceId)));$('dev').value=v;if($('dev').selectedIndex<0)$('dev').value=''}catch{}
+}
+devices();$('dev').onchange=()=>pick('mic');
+if(!navigator.mediaDevices?.getDisplayMedia)for(const k of['pc','self','other']){const b=document.querySelector('[data-src='+k+']');b.textContent+=' (solo en compu)'}
 document.querySelectorAll('[data-src]').forEach(b=>b.onclick=()=>pick(b.dataset.src));
 $('stop').onclick=()=>{vid?.pause();beats=null;stopAudio();say('Parado.')};
 /* pulso a mano */
@@ -373,6 +398,8 @@ $('tap').onclick=tap;
 $('mbpm').onchange=e=>{const b=Math.min(300,Math.max(30,+e.target.value||120));e.target.value=b;if(src!='man')pick('man');man.P=60/b};
 const setf=f=>{fac=Math.min(4,Math.max(.25,f));lv?.clear();remap()};$('half').onclick=()=>setf(fac/2);$('dbl').onclick=()=>setf(fac*2);
 /* lista de pulsos entre dos momentos */
+const sens=()=>(50-cfg.sens)/100*.7+(src=='mic'?.06:0),gateDb=()=>src=='mic'?cfg.gate:cfg.gate-15;
+let level=0,open=false;
 const mod=(a,b)=>((a%b)+b)%b;
 function now(){
   if(src=='man')return clock();if(beats)return vid.currentTime;
@@ -389,11 +416,11 @@ function slots(a,b){
   if(src=='man'){const P=man.P/fac;for(let k=Math.ceil((a-man.a)/P);man.a+k*P<=b;k++)out.push({t:man.a+k*P,h:.5,I:.5,n:true,c:0});return out}
   if(beats){
     const sh=cfg.off/1000-.05;let lo=0,hi=beats.length;while(lo<hi){const m=lo+hi>>1;beats[m].t-sh<a?lo=m+1:hi=m}
-    for(;lo<beats.length&&beats[lo].t-sh<=b;lo++){const o=beats[lo];out.push({t:o.t-sh,h:o.h,I:o.I,c:o.c,n:wants(o,o.c,cfg.mode)})}
+    for(;lo<beats.length&&beats[lo].t-sh<=b;lo++){const o=beats[lo];out.push({t:o.t-sh,h:o.h,I:o.I,c:o.c,n:wants(o,o.c,cfg.mode,sens())})}
     return out;
   }
   const g=tr?.on&&grid(tr);if(!g)return out;let h=.5;const S=g.P/4;
-  for(let k=Math.ceil((a-g.a)/S);g.a+k*S<=b;k++){const q=k+4*g.i,c=mod(q,4),o=lv.get(q);if(o.h!==null)h=o.h;out.push({t:g.a+k*S,h,I:Math.min(1,Math.max(0,o.I)),c,n:wants(o,c,cfg.mode)})}
+  for(let k=Math.ceil((a-g.a)/S);g.a+k*S<=b;k++){const q=k+4*g.i,c=mod(q,4),o=lv.get(q);if(o.h!==null)h=o.h;out.push({t:g.a+k*S,h,I:Math.min(1,Math.max(0,o.I)),c,n:wants(o,c,cfg.mode,sens())})}
   return out;
 }
 const gen=(a,b)=>slots(a,b).filter(o=>o.n).map(o=>o.t);
@@ -450,8 +477,8 @@ function draw(){
     const path=()=>{g.beginPath();g.moveTo(px(S[0]),Y(S[0]));for(let i=1;i<S.length;i++){const a=S[i-1],b=S[i],m=(px(a)+px(b))/2;g.bezierCurveTo(m,Y(a),m,Y(b),px(b),Y(b))}};
     path();g.strokeStyle='rgba(20,8,6,.8)';g.lineWidth=R*.5+3;g.stroke();path();g.strokeStyle='#fbeedb';g.lineWidth=Math.max(2,R*.22*(1+pulse));g.stroke();
     const i=S.findIndex(o=>o.t>t);if(i>0){const a=S[i-1],b=S[i],f=(t-a.t)/(b.t-a.t),k=f*f*(3-2*f);yr=Y(a)+(Y(b)-Y(a))*k}
-    for(const o of notes){
-      const gone=o.t<t,r=R*(.6+.75*o.I)*(o.c%2?.75:1);g.globalAlpha=gone?Math.max(0,.55-(t-o.t)/back*.55):1;
+    for(let j=0;j<notes.length;j++){
+      const o=notes[j],gap=Math.min(o.t-(notes[j-1]?.t??-9e9),(notes[j+1]?.t??9e9)-o.t)*v,gone=o.t<t,r=Math.max(3,Math.min(gap*.46,R*(.6+.75*o.I)*(o.c%2?.75:1)));g.globalAlpha=gone?Math.max(0,.55-(t-o.t)/back*.55):1;
       g.beginPath();g.arc(px(o),Y(o),r,0,7);g.fillStyle=hue(o.I);g.fill();g.strokeStyle='#24110f';g.lineWidth=2;g.stroke();
     }
     g.globalAlpha=1;
@@ -463,14 +490,16 @@ function draw(){
   if(idle<8){g.lineWidth=4;g.strokeStyle='#24110f';g.fillStyle='#fbeedb';g.font='700 '+Math.max(14,Math.min(18,sh*.2))+'px "Familjen Grotesk",sans-serif';
     const s=(p-wordAt<.8?word+'. ':'')+score+' puntos, racha '+streak;g.textAlign='left';g.strokeText(s,x0+8,y0-8);g.fillText(s,x0+8,y0-8)}
   const pad=$('pad').style;pad.left=X+'px';pad.top=mid+'px';pad.width=pad.height=Math.max(56,sh)+'px';
-  if(p-hudAt>.2){hudAt=p;const b=bpmNow(t);$('bpm').textContent=b?b.toFixed(0):'--';
+  if(p-hudAt>.1){hudAt=p;const li=tr&&!beats,db=li&&level>0?20*Math.log10(level):-70,w=x=>Math.max(0,Math.min(100,(x+70)/70*100));
+    $('lv').firstChild.style.width=w(db)+'%';$('lv').lastChild.style.left=w(gateDb())+'%';$('lv').classList.toggle('on',li&&open);$('lvt').textContent=!li?'nada':db<-65?'silencio':open?'se escucha':'muy bajo, ignorado';
+    const b=bpmNow(t);$('bpm').textContent=b?b.toFixed(0):'--';
     $('st').textContent=src=='man'?'a mano':beats?'melodía completa leída':!tr?'sin sonido':p+coff-tr.loud>1.5?'silencio':!tr.P?'buscando el pulso':tr.conf<.2?'pulso dudoso':'siguiendo en vivo'}
 }
 draw();
 /* contador de visitas (servicio externo gratuito Abacus) */
 if(location.protocol!='file:'&&location.hostname!='localhost')
   fetch('https://abacus.jasoncameron.dev/hit/una-cuerda-primordio/visitas').then(r=>r.json()).then(d=>{if(Number.isFinite(d.value))$('visits').textContent=d.value.toLocaleString('es-AR')}).catch(()=>{});
-window.__dbg=()=>({act:ac?.currentTime,src,bpm:bpmNow(now()),P:tr?.P,a:tr?.a,conf:tr?.conf,beats,lv,slots,now,full:A,st:$('st').textContent});
+window.__dbg=()=>({act:ac?.currentTime,src,bpm:bpmNow(now()),P:tr?.P,a:tr?.a,conf:tr?.conf,beats,lv,slots,now,full:A,level,st:$('st').textContent});
 }
 </script>
 </body>
