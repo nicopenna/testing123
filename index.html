@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Una cuerda</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#24110f;--wood:#4a231b;--line:#74402f;--ink:#fbeedb;--soft:#d9b79c;--hot:#ff6a3d}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Familjen Grotesk",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button,select,input[type=text],input[type=number]{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--wood);padding:0 14px}
+button{cursor:pointer}button:hover{border-color:var(--soft)}
+button[aria-pressed=true],.main{background:var(--hot);color:#24110f;border-color:var(--hot);font-weight:700}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+header,main,footer{max-width:1240px;margin:auto;padding:12px 16px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+h1{font-size:32px;line-height:1.05;margin:0 12px 0 0}
+form{display:flex;gap:8px;flex:1 1 340px}form input{flex:1;background:#1a0b0a!important}
+#stage{position:relative;aspect-ratio:16/9;max-height:74vh;width:100%;background:#140807;border-radius:10px;overflow:hidden}
+#stage.full,#stage:fullscreen{position:fixed;inset:0;width:100%;height:100%;max-height:none;aspect-ratio:auto;border-radius:0;z-index:9}
+#media,#media>*{position:absolute;inset:0;width:100%;height:100%;border:0;object-fit:contain}
+#cv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#pad{position:absolute;transform:translate(-50%,-50%);border-radius:50%;background:none;border:0;padding:0;touch-action:manipulation}
+#hud{position:absolute;top:12px;left:12px;pointer-events:none;background:#24110fcc;border-radius:8px;padding:6px 14px;line-height:1.15}
+#bpm{font-size:40px;font-weight:700;font-variant-numeric:tabular-nums}
+#exit{position:absolute;top:12px;right:12px}
+#msg{min-height:3em;margin:10px 0;color:var(--soft)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+h2{font-size:18px;margin:18px 0 6px}
+.sets{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px 24px}
+label{display:block}input[type=range]{width:100%;min-height:36px;accent-color:var(--hot)}
+input[type=number]{width:96px}
+footer{color:var(--soft);border-top:1px solid var(--line);margin-top:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Una cuerda</h1>
+  <form id="f"><input type="text" id="url" inputmode="url" aria-label="Dirección del video" placeholder="Pegá la URL del video"><button class="main">Poner</button></form>
+  <button id="bfile">Abrir archivo</button><input type="file" id="file" accept="video/*,audio/*" hidden>
+</header>
+<main>
+  <div id="stage">
+    <div id="media"></div><canvas id="cv"></canvas>
+    <button id="pad" aria-label="Tocar la nota"></button>
+    <div id="hud"><span id="bpm">--</span> BPM<div id="st">sin sonido</div></div>
+    <button id="exit" hidden>Salir</button>
+  </div>
+  <p id="msg" role="status">Poné un video y elegí de dónde escuchar el ritmo. BPM son los pulsos por minuto.</p>
+
+  <h2>De dónde sale el ritmo</h2>
+  <div class="row">
+    <button data-src="vid" aria-pressed="false">El video</button>
+    <button data-src="mic" aria-pressed="false">Micrófono</button>
+    <button data-src="self" aria-pressed="false">Sonido de esta pestaña</button>
+    <button data-src="other" aria-pressed="false">Capturar otra pestaña</button>
+    <button data-src="man" aria-pressed="false">A mano</button>
+    <button id="stop">Parar</button>
+  </div>
+  <div class="row">
+    <button id="tap">Marcar pulso (T)</button>
+    <label>BPM fijo <input type="number" id="mbpm" min="30" max="300" step="0.1" value="120"></label>
+    <button id="half">Mitad</button><button id="dbl">Doble</button>
+    <button id="full" class="main">Pantalla completa</button>
+  </div>
+
+  <h2>La cuerda</h2>
+  <div class="sets">
+    <label>Forma<br><select id="shape"><option value="v">Mástil en perspectiva</option><option value="h">Horizontal</option></select></label>
+    <label>Anticipación: <output></output> s<input type="range" id="lead" min="0.8" max="5" step="0.1" value="2.4"></label>
+    <label>Tamaño: <output></output> %<input type="range" id="size" min="50" max="180" step="5" value="100"></label>
+    <label>Opacidad: <output></output> %<input type="range" id="op" min="20" max="100" step="5" value="80"></label>
+    <label>Adelantar o atrasar: <output></output> ms<input type="range" id="off" min="-400" max="400" step="5" value="50"></label>
+    <label>Clic en cada pulso<br><select id="click"><option value="0">No</option><option value="1">Sí</option></select></label>
+  </div>
+  <p>Para jugar, tocá el aro o apretá la barra espaciadora cuando llega la nota. Si las notas llegan tarde, subí los ms (milisegundos); si llegan antes, bajalos.</p>
+</main>
+<footer>Visitas: <b id="visits">--</b></footer>
+
+<script>
+/* ---------- MOTOR DE RITMO ---------- */
+// Convierte muestras de audio en "golpes" (100 valores por segundo).
+function makeOnset(sr){
+  const hop=Math.round(sr/100),aL=1-Math.exp(-6.2832*150/sr),aM=1-Math.exp(-6.2832*2000/sr);
+  let l1=0,l2=0,m1=0,n=0,e=[0,0,0],env=[0,0,0],p=[0,0,0],tot=0;
+  const w=[1,.45,.45];
+  return x=>{
+    l1+=aL*(x-l1);l2+=aL*(l1-l2);m1+=aM*(x-m1);
+    const m=m1-l1,h=x-m1;e[0]+=l2*l2;e[1]+=m*m;e[2]+=h*h;tot+=x*x;
+    if(++n<hop)return null;
+    let o=0;
+    for(let i=0;i<3;i++){env[i]=Math.max(e[i]/hop,env[i]*.85);const L=Math.log(1+3e4*env[i]);o+=w[i]*Math.max(0,L-p[i]);p[i]=L;e[i]=0}
+    const r=Math.sqrt(tot/hop);n=0;tot=0;return [o,r];
+  };
+}
+function clean(o){ // resta el promedio local y suaviza
+  const N=o.length,c=new Float64Array(N+1),y=new Float32Array(N),z=new Float32Array(N);
+  for(let i=0;i<N;i++)c[i+1]=c[i]+o[i];
+  for(let i=0;i<N;i++){const a=Math.max(0,i-30),b=Math.min(N,i+31);y[i]=Math.max(0,o[i]-(c[b]-c[a])/(b-a))}
+  for(let i=0;i<N;i++)z[i]=.5*y[i]+.25*((y[i-1]||0)+(y[i+1]||0));
+  return z;
+}
+function tempo(x,prev){ // autocorrelación con peine; devuelve período en cuadros (100/s)
+  const N=x.length,M=Math.min(404,N>>1),ac=new Float32Array(M+2);
+  for(let l=0;l<=M;l++){let s=0;for(let i=l;i<N;i++)s+=x[i]*x[i-l];ac[l]=s/(N-l)}
+  if(ac[0]<1e-7)return null;
+  let best=-1,bp=50,bc=0;
+  for(let b=60;b<=200;b+=.25){
+    const P=6000/b;let s=0,k=0;
+    for(let m=1;m<=4;m++){const q=m*P;if(q>=M)break;const i=q|0,f=q-i;s+=ac[i]*(1-f)+ac[i+1]*f;k++}
+    if(!k)continue;s/=k;
+    let v=s*Math.exp(-.5*(Math.log2(b/120)/.75)**2);
+    if(prev&&Math.abs(P/prev-1)<.04)v*=1.2;
+    if(v>best){best=v;bp=P;bc=s/ac[0]}
+  }
+  return {P:bp,conf:bc};
+}
+class Tracker{ // sigue el pulso en vivo y predice los que vienen
+  constructor(){this.o=[];this.t=0;this.n=0;this.P=0;this.a=0;this.i=0;this.conf=0;this.cn=0;this.cP=0;this.bad=0;this.loud=-9;this.rms=0}
+  push(o,r,t){
+    this.o.push(o);if(this.o.length>1000)this.o.shift();
+    this.t=t;this.rms=r;if(r>.0012)this.loud=t;
+    if(++this.n%25==0&&this.o.length>=350)this.update();
+  }
+  update(){
+    const x=clean(this.o),r=tempo(x,this.P*100);if(!r){this.conf=0;return}
+    this.conf=r.conf;if(r.conf<.12)return;
+    let P=r.P;
+    if(this.P&&Math.abs(P/(this.P*100)-1)>.05){
+      if(Math.abs(P/this.cP-1)<.05)this.cn++;else this.cn=1;
+      this.cP=P;if(this.cn<5)return;this.P=0;
+    }
+    this.cn=0;
+    const N=x.length;let bs=-1,bf=0;
+    for(let f=0;f<P;f+=.5){let s=0,w=1;for(let q=N-1-f;q>=1;q-=P){const i=q|0,g=q-i;s+=w*(x[i]*(1-g)+(x[i+1]||0)*g);w*=.93}if(s>bs){bs=s;bf=f}}
+    const beat=this.t-bf/100;P/=100;
+    if(!this.P){this.P=P;this.a=beat;this.bad=0;return}
+    this.P+=.25*(P-this.P);
+    const k=Math.round((beat-this.a)/this.P),e=beat-this.a-k*this.P;
+    this.a+=k*this.P;this.i+=k;
+    if(Math.abs(e)<.18*this.P){this.a+=.3*e;this.bad=0}
+    else if(++this.bad>=5){this.a+=e;this.bad=0}
+  }
+  get on(){return this.P>0&&this.t-this.loud<1.5}
+}
+function analyze(data,sr){ // archivo completo: encuentra todos los pulsos de antemano
+  const f=makeOnset(sr),o=[],rm=[];
+  for(let i=0;i<data.length;i++){const r=f(data[i]);if(r){o.push(r[0]);rm.push(r[1])}}
+  const x=clean(o),N=x.length,W=1000,T=[];let prev=0;
+  for(let c=0;c<N;c+=200){const s=Math.max(0,Math.min(N-W,c-W/2)),r=tempo(x.subarray(s,Math.min(N,s+W)),prev);if(r&&r.conf>.1)prev=r.P;T.push(prev)}
+  const first=T.find(v=>v)||50;for(let i=0;i<T.length;i++)T[i]=T[i]||first;
+  const med=T.map((_,i)=>{const a=T.slice(Math.max(0,i-2),i+3).sort((p,q)=>p-q);return a[a.length>>1]});
+  let v=0;for(const q of x)v+=q*q;const sd=Math.sqrt(v/N)||1,S=new Float32Array(N),B=new Int32Array(N).fill(-1);
+  for(let t=0;t<N;t++){
+    const P=med[Math.min(med.length-1,Math.round(t/200))];let b=0,bi=-1;
+    for(let d=Math.round(P*.6);d<=P*1.6&&d<=t;d++){const s=S[t-d]-100*Math.log(d/P)**2;if(s>b){b=s;bi=t-d}}
+    S[t]=x[t]/sd+b;B[t]=bi;
+  }
+  let e=N-1;for(let t=Math.max(0,N-120);t<N;t++)if(S[t]>S[e])e=t;
+  const out=[];for(;e>=0;e=B[e]){let m=0;for(let j=Math.max(0,e-100);j<Math.min(N,e+100);j++)m=Math.max(m,rm[j]);if(m>.002)out.push((e+.5)/100)}
+  return out.reverse();
+}
+/* ---------- PÁGINA ---------- */
+{
+const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),media=$('media'),stage=$('stage');
+const say=t=>$('msg').textContent=t,perf=()=>performance.now()/1000;
+let src='',tr=null,beats=null,vid=null,fac=1,man={P:.5,a:perf()},ac=null,nodes=[],stream=null,coff=null,job=0,objUrl='';
+const cfg={};
+for(const id of['shape','lead','size','op','off','click']){
+  const el=$(id);try{const s=localStorage.getItem('cuerda-'+id);if(s!==null)el.value=s}catch{}
+  const up=()=>{cfg[id]=id=='shape'?el.value:+el.value;const o=el.parentNode.querySelector('output');if(o)o.textContent=el.value;try{localStorage.setItem('cuerda-'+id,el.value)}catch{}};
+  el.addEventListener('input',up);up();
+}
+const mark=s=>{src=s;document.querySelectorAll('[data-src]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.src==s))};
+async function audio(){ac=ac||new (window.AudioContext||webkitAudioContext)();if(ac.state!='running')await ac.resume();return ac}
+function stopAudio(){nodes.forEach(n=>{try{n.disconnect()}catch{}});nodes=[];stream?.getTracks().forEach(t=>t.stop());stream=null;tr=null;coff=null;mark('')}
+async function listen(node,keep){
+  const code=makeOnset.toString()+`;registerProcessor('onset',class extends AudioWorkletProcessor{constructor(){super();this.f=makeOnset(sampleRate)}process(I){const c=I[0],n=c[0]?c[0].length:128;for(let i=0;i<n;i++){let x=0;for(const h of c)x+=h[i]/c.length;const r=this.f(x);if(r)this.port.postMessage([r[0],r[1],currentTime+i/sampleRate])}return true}})`;
+  if(!ac.ready){const u=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));ac.ready=ac.audioWorklet.addModule(u)}
+  await ac.ready;
+  const w=new AudioWorkletNode(ac,'onset',{numberOfOutputs:1}),z=ac.createGain(),k=new Tracker();z.gain.value=0;
+  w.port.onmessage=e=>k.push(...e.data);node.connect(w).connect(z).connect(ac.destination);nodes.push(w,z);if(!keep)nodes.push(node);else nodes.push({disconnect:()=>node.disconnect(w)});tr=k;
+}
+function clearMedia(){job++;media.textContent='';vid=null;beats=null;if(objUrl)URL.revokeObjectURL(objUrl);objUrl=''}
+function mkVideo(u,cors){
+  const v=document.createElement('video');v.controls=true;v.playsInline=true;if(cors)v.crossOrigin='anonymous';v.src=u;media.replaceChildren(v);vid=v;return v;
+}
+function frame(u,box){
+  const f=document.createElement('iframe');f.src=u;f.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';f.referrerPolicy='strict-origin-when-cross-origin';
+  if(box)f.sandbox='allow-scripts allow-same-origin allow-forms allow-presentation allow-popups';media.replaceChildren(f);
+}
+$('f').addEventListener('submit',e=>{
+  e.preventDefault();let s=$('url').value.trim();if(!s)return;if(!/^https?:\/\//i.test(s))s='https://'+s;
+  let u;try{u=new URL(s)}catch{return say('Esa dirección no se entiende. Copiala completa desde el navegador.')}
+  if(!/^https?:$/.test(u.protocol))return;
+  stopAudio();clearMedia();const h=u.hostname.replace(/^(www|m|music)\./,'');let m;
+  if(h=='youtu.be'||h=='youtube.com'||h=='youtube-nocookie.com'){
+    const id=h=='youtu.be'?u.pathname.slice(1).split('/')[0]:u.searchParams.get('v')||(u.pathname.match(/\/(?:shorts|embed|live)\/([\w-]+)/)||[])[1];
+    if(!id)return say('Esa dirección de YouTube no apunta a un video.');
+    frame('https://www.youtube.com/embed/'+encodeURIComponent(id)+'?playsinline=1&fs=0&rel=0');
+    return say(location.protocol=='file:'?'YouTube no funciona abriendo la página como archivo: subila a Netlify.':'Video puesto. Dale play y elegí Sonido de esta pestaña (compu) o Micrófono.');
+  }
+  if(h=='vimeo.com'&&(m=u.pathname.match(/\/(\d+)(?:\/(\w+))?/))){frame('https://player.vimeo.com/video/'+m[1]+(m[2]?'?h='+m[2]:''));return say('Video puesto. Dale play y elegí de dónde sale el ritmo.')}
+  if(/\.(mp4|webm|ogv|ogg|mov|m4v|mp3|wav|m4a)$/i.test(u.pathname)){
+    const v=mkVideo(u.href,true),j=job;say('Cargando el video.');
+    v.addEventListener('loadedmetadata',()=>{if(j==job)say('Listo. Dale play: el ritmo se lee directo del video.')});
+    v.addEventListener('play',()=>direct(v),{once:true});
+    v.addEventListener('error',()=>{if(j!=job)return;stopAudio();const w=mkVideo(u.href,false);
+      w.addEventListener('loadedmetadata',()=>j==job&&say('El servidor no deja leer el audio de este video. Usá Sonido de esta pestaña o Micrófono.'));
+      w.addEventListener('error',()=>j==job&&say('No pude cargar ese video. Probá abrirlo en otra pestaña y usar Capturar otra pestaña.'))},{once:true});
+    return;
+  }
+  frame(u.href,true);say('Si queda en blanco o da error, ese sitio no deja mostrarse adentro de otro. Abrilo en otra pestaña y usá Capturar otra pestaña.');
+});
+async function direct(v){
+  if((src&&src!='vid')||beats||tr)return;
+  try{await audio();if(!v.node){v.node=ac.createMediaElementSource(v);v.node.connect(ac.destination)}await listen(v.node,true);mark('vid')}catch(e){say('No pude leer el audio del video: '+e.message)}
+}
+$('bfile').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;stopAudio();clearMedia();const j=job;objUrl=URL.createObjectURL(f);const v=mkVideo(objUrl);
+  const live=()=>{say('Listo. Dale play: el ritmo se va leyendo mientras suena.');v.addEventListener('play',()=>direct(v),{once:true});if(!v.paused)direct(v)};
+  if(f.size>5e8)return live();
+  say('Analizando la música del archivo. Puede tardar un rato si es largo.');
+  try{
+    const C=window.OfflineAudioContext||webkitOfflineAudioContext,b=await new C(1,1,12000).decodeAudioData(await f.arrayBuffer());
+    if(j!=job)return;const d=b.getChannelData(0);
+    if(b.numberOfChannels>1){const r=b.getChannelData(1);for(let i=0;i<d.length;i++)d[i]=(d[i]+r[i])/2}
+    await new Promise(r=>setTimeout(r,60));const q=analyze(d,b.sampleRate);if(j!=job)return;
+    if(q.length<4)return live();
+    v.beats=q;if(src!='man'){beats=q;mark('vid')}say('Listo: '+q.length+' pulsos encontrados. Dale play.');
+  }catch{if(j==job)live()}
+};
+const raw={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+async function pick(s){
+  if(s=='vid'){
+    if(!vid)return say('Esto es para archivos o direcciones directas a un video (.mp4, .webm). Para YouTube y otros sitios usá las otras fuentes.');
+    stopAudio();if(vid.beats){beats=vid.beats;mark('vid')}else if(vid.crossOrigin||vid.src.startsWith('blob:'))await direct(vid);else return say('El servidor no deja leer el audio de este video. Usá Sonido de esta pestaña o Micrófono.');
+    return say('Leyendo el ritmo del video.');
+  }
+  if(s=='man'){stopAudio();beats=null;mark('man');man.a=clock();say('Marcá el pulso con la tecla T o el botón, al menos cuatro veces, o escribí el BPM.');return}
+  if(s!='mic'&&!navigator.mediaDevices?.getDisplayMedia)return say('Este navegador no permite capturar pestañas (pasa en los celulares). Usá Micrófono.');
+  if(!navigator.mediaDevices)return say('El micrófono necesita una dirección https. Subí la página a Netlify.');
+  try{
+    const st=s=='mic'?await navigator.mediaDevices.getUserMedia({audio:raw})
+      :await navigator.mediaDevices.getDisplayMedia({video:true,audio:{...raw,suppressLocalAudioPlayback:false},...(s=='self'?{preferCurrentTab:true,selfBrowserSurface:'include'}:{selfBrowserSurface:'exclude',surfaceSwitching:'include'})});
+    if(!st.getAudioTracks().length){st.getTracks().forEach(t=>t.stop());return say('No llegó sonido. Elegí una pestaña y dejá activado compartir el audio de la pestaña.')}
+    stopAudio();beats=null;
+    if(s=='other'){clearMedia();const v=document.createElement('video');v.muted=true;v.playsInline=true;v.autoplay=true;v.srcObject=new MediaStream(st.getVideoTracks());media.replaceChildren(v)}
+    stream=st;mark(s);await audio();await listen(ac.createMediaStreamSource(new MediaStream(st.getAudioTracks())));
+    st.getAudioTracks()[0].addEventListener('ended',()=>{if(stream==st){stopAudio();say('Se cortó la fuente de sonido.')}});
+    say('Escuchando. Necesita unos 4 segundos de música con ritmo claro para engancharse.');
+  }catch(e){say(e.name=='NotAllowedError'?'No diste permiso, así que no puedo escuchar.':'No pude abrir esa fuente: '+e.message)}
+}
+document.querySelectorAll('[data-src]').forEach(b=>b.onclick=()=>pick(b.dataset.src));
+$('stop').onclick=()=>{vid?.pause();beats=null;stopAudio();say('Parado.')};
+/* pulso a mano */
+let taps=[];
+const clock=()=>vid?vid.currentTime:perf();
+function tap(){
+  if(src!='man'){pick('man');taps=[]}
+  const t=clock();if(taps.length&&(t-taps.at(-1)>2.2||t<=taps.at(-1)))taps=[];taps.push(t);if(taps.length>12)taps.shift();
+  man.a=t;const n=taps.length;if(n>2){man.P=(t-taps[0])/(n-1);man.a=taps.reduce((s,x,i)=>s+x-i*man.P,0)/n+(n-1)*man.P;$('mbpm').value=(60/man.P).toFixed(1)}
+}
+$('tap').onclick=tap;
+$('mbpm').onchange=e=>{const b=Math.min(300,Math.max(30,+e.target.value||120));e.target.value=b;if(src!='man')pick('man');man.P=60/b};
+$('half').onclick=()=>fac=Math.max(.25,fac/2);$('dbl').onclick=()=>fac=Math.min(4,fac*2);
+/* lista de pulsos entre dos momentos */
+const mod=(a,b)=>((a%b)+b)%b;
+function now(){
+  if(src=='man')return clock();if(beats)return vid.currentTime;
+  if(tr){const d=ac.currentTime-perf();coff=coff===null||Math.abs(d-coff)>.1?d:coff+.05*(d-coff);return perf()+coff+cfg.off/1000}
+  return perf();
+}
+function gen(a,b){
+  const r=[];
+  if(beats&&src!='man'){
+    let lo=0,hi=beats.length;while(lo<hi){const m=lo+hi>>1;beats[m]<a-3?lo=m+1:hi=m}
+    const s=Math.max(1,1/fac),d=Math.max(1,fac),sh=cfg.off/1000-.05;
+    for(let i=lo;i<beats.length&&beats[i]-sh<=b;i++){if(i%s)continue;const L=(beats[i+1]??beats[i]+.5)-beats[i];for(let k=0;k<d;k++){const t=beats[i]+k*L/d-sh;if(t>=a&&t<=b)r.push(t)}}
+    return r;
+  }
+  let P,A;if(src=='man'){P=man.P;A=man.a}else if(tr?.on){P=tr.P;A=tr.a-(fac<1?mod(tr.i,1/fac)*tr.P:0)}else return r;
+  P/=fac;for(let t=A+Math.ceil((a-A)/P)*P;t<=b;t+=P)r.push(t);return r;
+}
+function bpmNow(t){
+  if(src=='man')return 60/man.P*fac;
+  if(beats){const q=beats.filter(b=>b>t-4&&b<t+4);return q.length>2?60*(q.length-1)/(q.at(-1)-q[0])*fac:0}
+  return tr?.on?60/tr.P*fac:0;
+}
+/* juego */
+let score=0,streak=0,word='',wordAt=-9,lastHit=-9,hitAt=-9,lastBeat=null,idle=99;
+function hit(){
+  const t=now(),c=gen(t-.2,t+.2).sort((a,b)=>Math.abs(a-t)-Math.abs(b-t))[0];hitAt=perf();wordAt=hitAt;idle=0;
+  if(c===undefined||Math.abs(c-lastHit)<.1){streak=0;word='Afuera';return}
+  const e=Math.abs(c-t);lastHit=c;
+  if(e<.05){word='Perfecto';score+=100+10*streak++}else if(e<.12){word=c>t?'Bien, un poco antes':'Bien, un poco tarde';score+=50+5*streak++}else{word=c>t?'Antes':'Tarde';streak=0}
+}
+$('pad').addEventListener('pointerdown',e=>{e.preventDefault();hit()});
+addEventListener('keydown',e=>{
+  if(/INPUT|SELECT/.test(e.target.tagName)&&e.target.type!='range')return;
+  if(e.code=='Space'){e.preventDefault();if(!e.repeat)hit()}else if(e.key.toLowerCase()=='t'&&!e.repeat&&!e.ctrlKey&&!e.metaKey)tap();else if(e.key=='Escape')unfull();
+});
+addEventListener('keyup',e=>{if(e.code=='Space'&&e.target.tagName=='BUTTON')e.preventDefault()});
+function tick(){
+  if(!cfg.click||src=='mic'||src=='self'||!ac)return;
+  const o=ac.createOscillator(),v=ac.createGain();o.frequency.value=1500;v.gain.setValueAtTime(.25,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.05);o.connect(v).connect(ac.destination);o.start();o.stop(ac.currentTime+.06);
+}
+$('click').addEventListener('change',()=>{audio();if(cfg.click&&(src=='mic'||src=='self'))say('Con esta fuente el clic queda apagado, porque se escucharía a sí mismo.')});
+/* pantalla completa */
+function unfull(){stage.classList.remove('full');$('exit').hidden=true;if(document.fullscreenElement)document.exitFullscreen()}
+$('full').onclick=async()=>{stage.classList.add('full');$('exit').hidden=false;try{await stage.requestFullscreen()}catch{}};
+$('exit').onclick=unfull;document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)unfull()});
+/* dibujo */
+let hudAt=0;
+function draw(){
+  requestAnimationFrame(draw);
+  const W=stage.clientWidth,H=stage.clientHeight,D=Math.min(2,devicePixelRatio||1);
+  if(cv.width!=Math.round(W*D)||cv.height!=Math.round(H*D)){cv.width=Math.round(W*D);cv.height=Math.round(H*D)}
+  g.setTransform(D,0,0,D,0,0);g.clearRect(0,0,W,H);
+  const t=now(),p=perf(),list=gen(t-.5,t+cfg.lead),past=list.filter(b=>b<=t).at(-1),moving=!vid||!vid.paused||(src&&src!='man'&&src!='vid');
+  const pulse=past===undefined?0:Math.exp(-(t-past)*9),z=cfg.size/100,R=Math.min(W,H)*.075*z,hz=cfg.shape=='h',X=hz?Math.max(R*1.6,W*.14):W/2,Y=H*.8;
+  if(past!==undefined&&(lastBeat===null||Math.abs(past-lastBeat)>.12)){if(lastBeat!==null&&moving){tick();if(idle<9){idle++;if(Math.abs(lastBeat-lastHit)>.13)streak=0}}lastBeat=past}
+  if(!media.firstChild){const q=g.createRadialGradient(W/2,H*.4,0,W/2,H*.4,W*.6);q.addColorStop(0,`rgba(168,58,32,${.25+.5*pulse})`);q.addColorStop(1,'rgba(60,20,14,.25)');g.fillStyle=q;g.fillRect(0,0,W,H)}
+  const top=H*.2,half=R*1.7,K=2.2,pos=u=>{if(hz)return{x:X+(W-X+R)*u,y:Y,s:1};const q=u<0?u*1.5:(1-1/(1+K*u))/(1-1/(1+K)),y=Y-(Y-top)*q;return{x:X,y,s:1-.78*q}};
+  g.globalAlpha=cfg.op/100;
+  // mástil
+  g.fillStyle='#3a1913';g.strokeStyle='#c08a5a';g.lineWidth=2;g.beginPath();
+  if(hz)g.rect(0,Y-R*1.3,W,R*2.6);else{const a=pos(1),b=pos(-.35);g.moveTo(X-half*a.s,a.y);g.lineTo(X+half*a.s,a.y);g.lineTo(X+half*b.s,b.y);g.lineTo(X-half*b.s,b.y);g.closePath()}
+  g.fill();g.stroke();
+  // trastes, a mitad de camino entre notas
+  g.strokeStyle='#8d6244';for(let i=0;i+1<list.length;i++){const u=((list[i]+list[i+1])/2-t)/cfg.lead;if(u<-.15)continue;const q=pos(u);g.beginPath();if(hz){g.moveTo(q.x,Y-R*1.3);g.lineTo(q.x,Y+R*1.3)}else{g.moveTo(X-half*q.s,q.y);g.lineTo(X+half*q.s,q.y)}g.stroke()}
+  // cuerda: vibra con cada pulso
+  const amp=R*.16*pulse;g.strokeStyle='#fbeedb';g.lineWidth=Math.max(2,R*.09);g.beginPath();
+  for(let i=0;i<=60;i++){const f=i/60,o=Math.sin(f*Math.PI)*Math.sin(p*90+f*9)*amp;if(hz)g.lineTo(W*f,Y+o);else{const y=top+(pos(-.35).y-top)*f;g.lineTo(X+o,y)}}g.stroke();
+  g.globalAlpha=Math.min(1,cfg.op/100+.15);
+  // aro
+  g.lineWidth=R*.16;g.strokeStyle=pulse>.4?'#fff':'#fbeedb';g.beginPath();g.ellipse(X,Y,R*(1+.22*pulse),R*(hz?1:.72)*(1+.22*pulse),0,0,7);g.stroke();
+  if(p-hitAt<.15){g.fillStyle='#fbeedb99';g.fill()}
+  // notas
+  for(let i=list.length-1;i>=0;i--){const b=list[i];if(b<t)continue;const u=(b-t)/cfg.lead,q=pos(u),r=R*.82*q.s,ry=r*(hz?1:.68);
+    g.globalAlpha=Math.min(1,(1-u)*5)*Math.min(1,cfg.op/100+.15);
+    g.fillStyle='#8f2c12';g.beginPath();g.ellipse(q.x,q.y+r*.2,r,ry,0,0,7);g.fill();g.fillStyle='#ff6a3d';g.beginPath();g.ellipse(q.x,q.y,r,ry,0,0,7);g.fill();g.fillStyle='#fbeedb';g.beginPath();g.ellipse(q.x,q.y-r*.05,r*.42,ry*.42,0,0,7);g.fill()}
+  if(past!==undefined&&pulse>.05){g.globalAlpha=pulse;g.strokeStyle='#ff6a3d';g.lineWidth=R*.12;g.beginPath();g.ellipse(X,Y,R*(1.2+1.4*(1-pulse)),R*(hz?1:.72)*(1.2+1.4*(1-pulse)),0,0,7);g.stroke()}
+  g.globalAlpha=1;
+  if(idle<8){g.textAlign=hz?'left':'center';g.lineWidth=5;g.strokeStyle='#24110f';g.fillStyle='#fbeedb';
+    const put=(s,x,y,f)=>{g.font='700 '+f+'px "Familjen Grotesk",sans-serif';g.strokeText(s,x,y);g.fillText(s,x,y)};
+    if(p-wordAt<.8)put(word,hz?X-R:X,Y-R*1.7,Math.max(18,R*.6));g.textAlign='right';put(score+' puntos, racha '+streak,W-14,H-14,18)}
+  const pad=$('pad').style;pad.left=X+'px';pad.top=Y+'px';pad.width=pad.height=Math.max(60,R*2.4)+'px';
+  if(p-hudAt>.2){hudAt=p;const b=bpmNow(t);$('bpm').textContent=b?b.toFixed(0):'--';
+    $('st').textContent=src=='man'?'a mano':beats?'archivo analizado':!tr?'sin sonido':p+coff-tr.loud+0>1.5?'silencio':!tr.P?'buscando el pulso':tr.conf<.2?'pulso dudoso':'enganchado'}
+}
+draw();
+/* contador de visitas (servicio externo gratuito Abacus) */
+if(location.protocol!='file:'&&location.hostname!='localhost')
+  fetch('https://abacus.jasoncameron.dev/hit/una-cuerda-primordio/visitas').then(r=>r.json()).then(d=>{if(Number.isFinite(d.value))$('visits').textContent=d.value.toLocaleString('es-AR')}).catch(()=>{});
+window.__dbg=()=>({act:ac?.currentTime,src,bpm:bpmNow(now()),P:tr?.P,a:tr?.a,conf:tr?.conf,beats,st:$('st').textContent});
+}
+</script>
+</body>
+</html>
